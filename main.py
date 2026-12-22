@@ -18,14 +18,13 @@ TOKEN = "9234893293:AAH2D0btjTHGawsfVSkI2_rq1rS1-Q0b71A"
 CHANNEL_ID = "-1003855454152"
 MIXDROP_API_KEY = "7XWBFLVG92gjsKnc"
 MIXDROP_EMAIL = "mllegend249@gmail.com"
-MIXDROP_FOLDER_ID = os.getenv('MIXDROP_FOLDER_ID')
 PORT = int(os.getenv('PORT', 10000))
 
 LINKS = [""]
 WATCH_FILE = "watchlist.json"
 recording_tasks = {}
 background_tasks = set()
-upload_semaphore = asyncio.Semaphore(1)  # එකපාර එක upload එකයි
+upload_semaphore = asyncio.Semaphore(1)
 bot_app = None
 
 app_web = Flask(__name__)
@@ -45,7 +44,7 @@ def load_watchlist():
                 data = json.load(f)
                 for item in data: seen.add(item['url'])
         except Exception:
-            logger.exception("watchlist.json කියවන්න බැරි වුනා"); data = []
+            logger.exception("watchlist.json read fail"); data = []
     for url in LINKS:
         if url and url not in seen and "example.com" not in url:
             data.append({'url': url, 'title': 'Live'}); seen.add(url)
@@ -56,8 +55,7 @@ def save_watchlist(data):
 
 def get_m3u8_link(url):
     try:
-        result = subprocess.run(['yt-dlp', '-g', '--no-warnings', '--no-playlist', '-S', 'res:360', url],
-                                capture_output=True, text=True, timeout=30)
+        result = subprocess.run(['yt-dlp', '-g', '--no-warnings', '--no-playlist', '-S', 'res:360', url], capture_output=True, text=True, timeout=30)
         out = result.stdout.strip()
         if not out: return None
         m3u8 = out.split('\n')[0]
@@ -103,9 +101,7 @@ def upload_to_mixdrop(file_path):
 
 def get_duration(file_path):
     try:
-        result = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration',
-                                 '-of', 'default=noprint_wrappers=1:nokey=1', file_path],
-                                capture_output=True, text=True)
+        result = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'default=noprint_wrappers=1:nokey=1', file_path], capture_output=True, text=True)
         return float(result.stdout.strip())
     except Exception:
         return 0
@@ -122,9 +118,7 @@ async def split_and_send_telegram(bot, full_file, title, part_label):
     while True:
         part_num += 1
         part_file = f"{base_name}_tg{part_num}.mp4"
-        # පරණ විදිහමයි, faststart න
-          cmd = ['ffmpeg', '-y', '-ss', str(offset), '-i', full_file, '-fs', '45M',
-               '-c', 'copy', '-bsf:a', 'aac_adtstoasc', part_file]
+        cmd = ['ffmpeg', '-y', '-ss', str(offset), '-i', full_file, '-fs', '45M', '-c', 'copy', '-bsf:a', 'aac_adtstoasc', part_file]
         await asyncio.to_thread(subprocess.run, cmd, capture_output=True)
         if not os.path.exists(part_file) or os.path.getsize(part_file) < 100000:
             if os.path.exists(part_file):
@@ -135,16 +129,14 @@ async def split_and_send_telegram(bot, full_file, title, part_label):
         for attempt in range(1, 4):
             try:
                 with open(part_file, 'rb') as vid:
-                    await bot.send_video(chat_id=CHANNEL_ID, video=vid,
-                        caption=f"{title}\n\n{part_label} - Part {part_num}\n45MB | LIVE RECORD\n\nEnjoy!")
+                    await bot.send_video(chat_id=CHANNEL_ID, video=vid, caption=f"{title}\n\n{part_label} - Part {part_num}\n45MB | LIVE RECORD\n\nEnjoy!")
                 sent_ok = True; break
             except Exception:
-                logger.exception("Video send fail try %s", attempt); await asyncio.sleep(10)
+                logger.exception("Video send fail"); await asyncio.sleep(10)
         if not sent_ok:
             try:
                 with open(part_file, 'rb') as doc:
-                    await bot.send_document(chat_id=CHANNEL_ID, document=doc,
-                        caption=f"{title} - {part_label} Part {part_num}")
+                    await bot.send_document(chat_id=CHANNEL_ID, document=doc, caption=f"{title} - {part_label} Part {part_num}")
             except Exception: pass
         part_dur = await asyncio.to_thread(get_duration, part_file)
         try: os.remove(part_file)
@@ -156,7 +148,7 @@ async def split_and_send_telegram(bot, full_file, title, part_label):
     return part_num
 
 async def process_part(full_file, title, label, results):
-    async with upload_semaphore:  # එකින් එක විතරයි, record එකට බාධා අඩුයි
+    async with upload_semaphore:
         try:
             size_mb = os.path.getsize(full_file) / (1024 * 1024)
             mix_link = None; attempt = 0
@@ -190,11 +182,9 @@ async def record_live(url, title, thumb_url=None):
         _, thumb_url = await asyncio.to_thread(get_title, url)
     thumb_path = await asyncio.to_thread(download_thumb, thumb_url, title) if thumb_url else None
     await send_channel(f"LIVE STARTED!\n\n{title}\n\nFull Recording Started...\nFull MixDrop + 45MB Parts Channel!")
-
     safe_title = "".join(c for c in title if c.isalnum() or c in (' ', '-', '_')).strip()[:30]
     results = {'links': [], 'tg_parts': 0}
     part_tasks = []; full_part_no = 0
-
     while True:
         m3u8 = await asyncio.to_thread(get_m3u8_link, url)
         if not m3u8: break
@@ -202,17 +192,12 @@ async def record_live(url, title, thumb_url=None):
         label = f"FULL Part {full_part_no}"
         if full_part_no > 1:
             await send_channel(f"Live Reconnected!\n{title}\n{label} Recording Started...")
-
         full_file = f"downloads/{safe_title}_{label.replace(' ', '_')}_{int(time.time())}.mp4"
-        # පරණ smooth command එකමයි, frag නෑ, පැය 1යි
-                cmd = ['ffmpeg', '-y', '-reconnect', '1', '-reconnect_streamed', '1',
-               '-reconnect_delay_max', '3', '-i', m3u8, '-fs', '400M',
-               '-c', 'copy', '-bsf:a', 'aac_adtstoasc', full_file]
+        cmd = ['ffmpeg', '-y', '-reconnect', '1', '-reconnect_streamed', '1', '-reconnect_delay_max', '3', '-i', m3u8, '-fs', '400M', '-c', 'copy', '-bsf:a', 'aac_adtstoasc', full_file]
         try:
             await asyncio.to_thread(subprocess.run, cmd, capture_output=True, timeout=7200)
         except Exception:
             logger.exception("Record timeout/error")
-
         if not os.path.exists(full_file) or os.path.getsize(full_file) < 100000:
             try: os.remove(full_file)
             except Exception: pass
@@ -220,16 +205,12 @@ async def record_live(url, title, thumb_url=None):
             if await asyncio.to_thread(get_m3u8_link, url):
                 full_part_no -= 1; continue
             break
-
-        # Upload background එකේ, record එක දිගටම යනවා
         part_tasks.append(spawn_background(process_part(full_file, title, label, results)))
         await asyncio.sleep(3)
         if not await asyncio.to_thread(get_m3u8_link, url):
             break
-
     if part_tasks:
         await asyncio.gather(*part_tasks, return_exceptions=True)
-
     if bot_app:
         text = f"LIVE ENDED!\n\n{title}\n\nTotal Telegram Parts: {results['tg_parts']}\n45MB Each\n\n"
         if results['links']:
