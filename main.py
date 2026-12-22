@@ -123,7 +123,7 @@ async def split_and_send_telegram(bot, full_file, title, part_label):
         part_num += 1
         part_file = f"{base_name}_tg{part_num}.mp4"
         # පරණ විදිහමයි, faststart නෑ
-        cmd = ['ffmpeg', '-y', '-ss', str(offset), '-i', full_file, '-fs', '45M',
+    cmd = ['ffmpeg', '-y', '-ss', str(offset), '-i', full_file, '-fs', '45M',
                '-c', 'copy', '-bsf:a', 'aac_adtstoasc', part_file]
         await asyncio.to_thread(subprocess.run, cmd, capture_output=True)
         if not os.path.exists(part_file) or os.path.getsize(part_file) < 100000:
